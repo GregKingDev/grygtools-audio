@@ -5,8 +5,8 @@ namespace GrygTools.Audio
 	[CustomPropertyDrawer(typeof(AudioTagCollisionResponseData))]
 	internal class AudioTagCollisionResponseDataDrawer : PropertyDrawer
 	{
-		private const string k_OtherTagsName = "OtherTags";
-		private const string k_SfxConfigName = "SfxConfig";
+		private const string c_OtherTagsName = "OtherTags";
+		private const string c_SfxConfigName = "SfxConfig";
 
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
 		{
@@ -16,15 +16,15 @@ namespace GrygTools.Audio
 			}
 
 			float height = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(k_OtherTagsName), true) + EditorGUIUtility.standardVerticalSpacing;
-			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(k_SfxConfigName), true);
+			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(c_OtherTagsName), true) + EditorGUIUtility.standardVerticalSpacing;
+			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(c_SfxConfigName), true);
 			return height;
 		}
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
-			SerializedProperty otherTags = property.FindPropertyRelative(k_OtherTagsName);
-			SerializedProperty sfxConfig = property.FindPropertyRelative(k_SfxConfigName);
+			SerializedProperty otherTags = property.FindPropertyRelative(c_OtherTagsName);
+			SerializedProperty sfxConfig = property.FindPropertyRelative(c_SfxConfigName);
 			string sfxName = sfxConfig.FindPropertyRelative("m_SfxName")?.stringValue;
 			string displayName = string.IsNullOrEmpty(sfxName) ? "None" : sfxName;
 

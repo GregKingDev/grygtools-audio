@@ -60,7 +60,7 @@ namespace GrygTools.Audio.SfxHandlers
 
 		public void PlaySfx(string eventName)
 		{
-			if (eventName != m_EventName || m_TagToSfxLookup.Count == 0)
+			if (eventName != m_EventName)
 			{
 				return;
 			}
@@ -68,7 +68,9 @@ namespace GrygTools.Audio.SfxHandlers
 			AudioTagCollisionConfig tagConfig = m_AudioConfigOverride != null ? 
 				m_AudioConfigOverride : AudioController.Instance.AudioSettings.DefaultAudioTagCollisionConfig;
 			
-			if (Physics.RaycastNonAlloc(m_CastOrigin.position + m_CastOffset, Vector3.down, m_RayHits, m_CastDistance, m_CastLayers) > 0
+			// With no tag mappings there is nothing to match, so skip the raycast and use the default.
+			if (m_TagToSfxLookup.Count > 0
+			    && Physics.RaycastNonAlloc(m_CastOrigin.position + m_CastOffset, Vector3.down, m_RayHits, m_CastDistance, m_CastLayers) > 0
 			    && m_RayHits[0].collider != null)
 			{
 				SfxConfig sfxConfig;

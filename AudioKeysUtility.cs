@@ -9,11 +9,11 @@ namespace GrygTools.Audio
 	{
 		public static IReadOnlyCollection<string> AudioClipKeys => s_AudioClipKeys;
 		private static HashSet<string> s_AudioClipKeys = new HashSet<string>();
-		private static bool m_IsDirty = true;
+		private static bool s_IsDirty = true;
 		
 		public static void SetKeysDirty()
 		{
-			m_IsDirty = true;
+			s_IsDirty = true;
 		}
 		
 		[MenuItem("GrygTools/Audio/Check Clip Configs")]
@@ -24,7 +24,7 @@ namespace GrygTools.Audio
 		
 		public static void RefreshClipKeys(bool useLogging = false)
 		{
-			if (!m_IsDirty)
+			if (!s_IsDirty)
 			{
 				return;
 			}
@@ -79,7 +79,7 @@ namespace GrygTools.Audio
 				}
 			}
 			ColorLog($"{audioConfigGuids.Length} Configs checked. Found {problemCount} problems across {problemConfigCount} files");
-			m_IsDirty = false;
+			s_IsDirty = false;
 		}
 	}
 }

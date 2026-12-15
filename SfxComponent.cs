@@ -36,6 +36,11 @@ namespace GrygTools.Audio
 
 		private bool m_IsBusy = false;
 		public bool IsBusy => m_IsBusy;
+
+		private const float c_MinPitch = 0.01f;
+
+		private Transform m_FollowTarget;
+		private bool m_HasFollowTarget;
 		
 		private void Awake()
 		{
@@ -57,13 +62,15 @@ namespace GrygTools.Audio
 			if (requestingObj != null)
 			{
 				m_RequestingObjHash = requestingObj.GetHashCode();
-				transform.SetParent(requestingObj.transform, false);
-				transform.localPosition = Vector3.zero;
+				m_FollowTarget = requestingObj.transform;
+				m_HasFollowTarget = true;
+				transform.position = m_FollowTarget.position;
 				m_Source.loop = looping;
 			}
 			else
 			{
 				m_RequestingObjHash = 0;
+				ClearFollowTarget();
 				m_Source.loop = false;
 			}
 			
@@ -93,13 +100,20 @@ namespace GrygTools.Audio
 		{
 			m_State = SfxState.Playing;
 			m_Source.Play();
-			m_SfxTimer = m_Source.clip.length;
+			m_SfxTimer = GetPlayDuration();
 		}
 		
+		// Each busy component gets its own Update. If many sounds play at once, this may need to change to a
+		// single update loop in AudioController that ticks every busy component, to avoid per-component callbacks.
 		private void Update()
 		{
 			if (m_IsBusy)
 			{
+				if (m_HasFollowTarget)
+				{
+					UpdateFollowTarget();
+				}
+
 				if (m_State == SfxState.Waiting)
 				{
 					UpdateWaitingState();
@@ -109,6 +123,36 @@ namespace GrygTools.Audio
 					UpdatePlayingState();
 				}
 			}
+		}
+
+		private void UpdateFollowTarget()
+		{
+			// Target destroyed or disabled: one-shots finish where they are, loops stop.
+			if (m_FollowTarget == null || !m_FollowTarget.gameObject.activeInHierarchy)
+			{
+				ClearFollowTarget();
+				if (m_Source.loop)
+				{
+					StopSfx();
+				}
+				return;
+			}
+
+			transform.position = m_FollowTarget.position;
+		}
+
+		/// <summary>
+		/// Real-time length of one play of the clip at the current pitch.
+		/// </summary>
+		private float GetPlayDuration()
+		{
+			return m_Source.clip.length / Mathf.Max(Mathf.Abs(m_Source.pitch), c_MinPitch);
+		}
+
+		private void ClearFollowTarget()
+		{
+			m_FollowTarget = null;
+			m_HasFollowTarget = false;
 		}
 
 		private void UpdateWaitingState()
@@ -127,7 +171,7 @@ namespace GrygTools.Audio
 			{
 				if (m_Source.loop)
 				{
-					m_SfxTimer = m_Source.clip.length + m_SfxTimer;
+					m_SfxTimer = GetPlayDuration() + m_SfxTimer;
 				}
 				else
 				{
@@ -140,6 +184,7 @@ namespace GrygTools.Audio
 		{
 			AudioController.Instance.DecrementClipCount(this);
 			m_State = SfxState.Idle;
+			ClearFollowTarget();
 			gameObject.SetActive(false);
 			AudioController.Instance.ReturnSfxObject(this);
 			m_Callback?.Invoke();
@@ -152,6 +197,7 @@ namespace GrygTools.Audio
 			gameObject.SetActive(false);
 			AudioController.Instance.ReturnSfxObject(this);
 			m_State = SfxState.Idle;
+			ClearFollowTarget();
 		}
 		
 		public void Pause()
@@ -183,10 +229,16 @@ namespace GrygTools.Audio
 		{
 			m_Source.Stop();
 			m_State = SfxState.Destroyed;
-			AudioController.Instance.RemoveSfxCompOnDestroy(this);
+			// During shutdown the controller may already be gone; don't let Instance recreate it.
+			AudioController controller = AudioController.ActiveInstance;
+			if (controller == null)
+			{
+				return;
+			}
+			controller.RemoveSfxCompOnDestroy(this);
 			if (m_IsBusy)
 			{
-				AudioController.Instance.DecrementClipCount(this);
+				controller.DecrementClipCount(this);
 			}
 		}
 		

@@ -11,22 +11,22 @@ namespace GrygTools.Audio
 {
 	public static class AudioCollisionTagSearchProvider
 	{
-		private static Dictionary<int, string> optionsDictionary = new ();
-		private static List<string> optionsList = new ();
-		private static Dictionary<object, string> nameDictionary = new();
+		private static Dictionary<int, string> s_OptionsDictionary = new ();
+		private static List<string> s_OptionsList = new ();
+		private static Dictionary<object, string> s_NameDictionary = new();
 		private static int idHash => "AudioCollisionTagSearch".GetHashCode();
 		
 		
-		private static GrygAudioSettings m_Settings;
+		private static GrygAudioSettings s_Settings;
 		private static GrygAudioSettings Settings
 		{
 			get
 			{
-				if (m_Settings == null)
+				if (s_Settings == null)
 				{
-					m_Settings = GrygAudioSettings.GetOrCreateSettings();
+					s_Settings = GrygAudioSettings.GetOrCreateSettings();
 				}
-				return m_Settings;
+				return s_Settings;
 			}
 		}
 		
@@ -48,21 +48,21 @@ namespace GrygTools.Audio
 		
 		private static void Populate()
 		{
-			if (nameDictionary.Count <= 0 || Settings.CollisionTags.Count != optionsList.Count)
+			if (s_NameDictionary.Count <= 0 || Settings.CollisionTags.Count != s_OptionsList.Count)
 			{
-				optionsDictionary.Clear();
-				optionsList.Clear();
-				nameDictionary.Clear();
+				s_OptionsDictionary.Clear();
+				s_OptionsList.Clear();
+				s_NameDictionary.Clear();
 				foreach (string collisionTag in Settings.CollisionTags)
 				{
-					optionsDictionary.Add(collisionTag.GetHashCode(), collisionTag);
+					s_OptionsDictionary.Add(collisionTag.GetHashCode(), collisionTag);
 				}
-				optionsDictionary.Add("-".GetHashCode(), "-");
+				s_OptionsDictionary.Add("-".GetHashCode(), "-");
 				
-				optionsList.AddRange(optionsDictionary.Values);
-				foreach (string collisionTag in optionsList)
+				s_OptionsList.AddRange(s_OptionsDictionary.Values);
+				foreach (string collisionTag in s_OptionsList)
 				{
-					nameDictionary.Add(collisionTag, collisionTag);
+					s_NameDictionary.Add(collisionTag, collisionTag);
 				}
 			}
 		}
@@ -89,7 +89,7 @@ namespace GrygTools.Audio
 
 				void OnSelect(int i)
 				{
-					OnItemSelected(column, args, optionsList[i]);
+					OnItemSelected(column, args, s_OptionsList[i]);
 					SearchService.RefreshWindows();
 					ScheduleSearchWindowRefresh();
 				}
@@ -109,7 +109,7 @@ namespace GrygTools.Audio
 						currentIndex = strings.Count - 1;
 					}
 					
-					SearchablePopup.Show(args.rect, nameDictionary.Values.ToArray(), currentIndex, OnSelect);
+					SearchablePopup.Show(args.rect, s_NameDictionary.Values.ToArray(), currentIndex, OnSelect);
 				}
 				return args.value;
 			};

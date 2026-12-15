@@ -10,22 +10,22 @@ namespace GrygTools.Audio
 	public class AudioCollisionTagDrawer : PropertyDrawer
 	{
 		private int idHash => "AudioCollisionTag".GetHashCode();
-		private static Dictionary<int, string> optionsDictionary = new ();
-		private static List<string> optionsList = new ();
-		private static Dictionary<object, string> nameDictionary = new();
+		private static Dictionary<int, string> s_OptionsDictionary = new ();
+		private static List<string> s_OptionsList = new ();
+		private static Dictionary<object, string> s_NameDictionary = new();
 		
 		private static GrygAudioSettings Settings
 		{
 			get
 			{
-				if (_settings == null)
+				if (s_Settings == null)
 				{
-					_settings = GrygAudioSettings.GetOrCreateSettings();
+					s_Settings = GrygAudioSettings.GetOrCreateSettings();
 				}
-				return _settings;
+				return s_Settings;
 			}
 		}
-		private static GrygAudioSettings _settings;
+		private static GrygAudioSettings s_Settings;
 		
 		static AudioCollisionTagDrawer()
 		{
@@ -61,24 +61,24 @@ namespace GrygTools.Audio
 
 		internal static void Populate(bool forceUpdate = false)
 		{
-			if (forceUpdate || nameDictionary.Count <= 0 ||  Settings.CollisionTags.Count != (optionsList.Count - 1))
+			if (forceUpdate || s_NameDictionary.Count <= 0 ||  Settings.CollisionTags.Count != (s_OptionsList.Count - 1))
 			{
-				optionsDictionary.Clear();
-				optionsList.Clear();
-				nameDictionary.Clear();
+				s_OptionsDictionary.Clear();
+				s_OptionsList.Clear();
+				s_NameDictionary.Clear();
 				foreach (string collisionTag in Settings.CollisionTags)
 				{
-					if(!optionsDictionary.TryAdd(collisionTag.GetHashCode(), collisionTag))
+					if(!s_OptionsDictionary.TryAdd(collisionTag.GetHashCode(), collisionTag))
 					{
 						Logger.LogWarning($"Duplicate collision tag found: {collisionTag}. This tag will be ignored.");
 					}
 				}
-				optionsDictionary.Add("-".GetHashCode(), "-");
+				s_OptionsDictionary.Add("-".GetHashCode(), "-");
 				
-				optionsList.AddRange(optionsDictionary.Values);
-				foreach (string collisionTag in optionsList)
+				s_OptionsList.AddRange(s_OptionsDictionary.Values);
+				foreach (string collisionTag in s_OptionsList)
 				{
-					nameDictionary.Add(collisionTag, collisionTag);
+					s_NameDictionary.Add(collisionTag, collisionTag);
 				}
 			}
 		}
@@ -110,17 +110,17 @@ namespace GrygTools.Audio
             {
                 Action<int> onSelect = i =>
                 {
-                    OnSelect(property, optionsList[i]);
+                    OnSelect(property, s_OptionsList[i]);
                     property.serializedObject.ApplyModifiedProperties();
                 };
             
                 int index = 0;
                 if (!string.IsNullOrEmpty(currentValue))
                 {
-                    index = optionsList.FindIndex(0, obj => IndexComparison(property, obj));
+                    index = s_OptionsList.FindIndex(0, obj => IndexComparison(property, obj));
                 }
             
-                SearchablePopup.Show(position, nameDictionary.Values.ToArray(), index, onSelect);
+                SearchablePopup.Show(position, s_NameDictionary.Values.ToArray(), index, onSelect);
             }
             EditorGUI.EndProperty();
         }

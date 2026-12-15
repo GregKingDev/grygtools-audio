@@ -104,9 +104,10 @@ namespace GrygTools.Audio.SfxHandlers
 				return;
 			}
 			
-			if(collision.gameObject.TryGetComponent(out Terrain terrain))
+			// GetContact doesn't allocate; collision.contacts copies the whole array.
+			if(collision.contactCount > 0 && collision.gameObject.TryGetComponent(out Terrain terrain))
 			{
-				var texture = terrain.GetDominantTerrainTexture(collision.contacts[0].point);
+				var texture = terrain.GetDominantTerrainTexture(collision.GetContact(0).point);
 				Log($"Terrain Texture collision: {m_AudioCollisionTag} - {(texture != null ? texture.name : "null")}", texture);
 				if (AudioController.Instance
 				    .TryGetSfxKeyForTagTextureCollision(collision.impulse.sqrMagnitude, m_AudioCollisionTag,texture, out sfxConfig))
@@ -116,16 +117,13 @@ namespace GrygTools.Audio.SfxHandlers
 				}
 			}
 
-			var colliders = collision.gameObject.GetComponents<Collider>();
-			foreach (Collider col in colliders)
+			// Use the collider that was actually hit. GetComponents<Collider>() allocated an array on every collision.
+			PhysicsMaterial hitMaterial = collision.collider != null ? collision.collider.sharedMaterial : null;
+			if (AudioController.Instance.TryGetSfxKeyForTagPhysMatCollision(
+				    collision.impulse.sqrMagnitude, m_AudioCollisionTag, hitMaterial, out sfxConfig))
 			{
-				if (AudioController.Instance.TryGetSfxKeyForTagPhysMatCollision(
-					    collision.impulse.sqrMagnitude, m_AudioCollisionTag, col.sharedMaterial, out sfxConfig))
-				{
-					Log($"Physics Material collision: {m_AudioCollisionTag} - {(col.sharedMaterial != null ? col.sharedMaterial.name : "null")}", col.sharedMaterial);
-					AudioController.Instance.PlaySfx(sfxConfig, gameObject);
-					return;
-				}
+				Log($"Physics Material collision: {m_AudioCollisionTag} - {hitMaterial.name}", hitMaterial);
+				AudioController.Instance.PlaySfx(sfxConfig, gameObject);
 			}
 		}
 

@@ -5,8 +5,8 @@ namespace GrygTools.Audio
 	[CustomPropertyDrawer(typeof(ImpulseRangeCollisionSfx))]
 	internal class ImpulseRangeCollisionSfxDrawer : PropertyDrawer
 	{
-		private const string k_ImpulseRangeName = "m_ImpulseRange";
-		private const string k_CollisionSfxName = "m_CollisionSfx";
+		private const string c_ImpulseRangeName = "m_ImpulseRange";
+		private const string c_CollisionSfxName = "m_CollisionSfx";
 
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
 		{
@@ -16,15 +16,15 @@ namespace GrygTools.Audio
 			}
 
 			float height = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(k_ImpulseRangeName), true) + EditorGUIUtility.standardVerticalSpacing;
-			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(k_CollisionSfxName), true);
+			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(c_ImpulseRangeName), true) + EditorGUIUtility.standardVerticalSpacing;
+			height += EditorGUI.GetPropertyHeight(property.FindPropertyRelative(c_CollisionSfxName), true);
 			return height;
 		}
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
-			SerializedProperty impulseRange = property.FindPropertyRelative(k_ImpulseRangeName);
-			SerializedProperty collisionSfx = property.FindPropertyRelative(k_CollisionSfxName);
+			SerializedProperty impulseRange = property.FindPropertyRelative(c_ImpulseRangeName);
+			SerializedProperty collisionSfx = property.FindPropertyRelative(c_CollisionSfxName);
 			Vector2 range = impulseRange.vector2Value;
 
 			Rect foldoutRect = new Rect(position.x, position.y, position.width, EditorGUIUtility.singleLineHeight);

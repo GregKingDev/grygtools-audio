@@ -7,7 +7,7 @@ namespace GrygTools.Audio
 	[CustomPropertyDrawer(typeof(AudioTagCollisionSfxInfo))]
 	internal class AudioTagCollisionSfxInfoDrawer : PropertyDrawer
 	{
-		private const string k_AudioTagName = "AudioTag";
+		private const string c_AudioTagName = "AudioTag";
 		private static readonly Regex s_RangeIndex = new Regex(@"m_ImpulseRanges\.Array\.data\[(\d+)\]");
 
 		private static bool IsDuplicate(SerializedProperty property, string tagName)
@@ -63,7 +63,7 @@ namespace GrygTools.Audio
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
-			string tagName = property.FindPropertyRelative(k_AudioTagName)?.FindPropertyRelative("_value")?.stringValue;
+			string tagName = property.FindPropertyRelative(c_AudioTagName)?.FindPropertyRelative("_value")?.stringValue;
 			string displayName = string.IsNullOrEmpty(tagName) ? "None" : tagName;
 
 			Color oldColor = GUI.color;

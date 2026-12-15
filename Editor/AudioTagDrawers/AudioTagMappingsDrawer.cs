@@ -7,7 +7,7 @@ namespace GrygTools.Audio
 	[CustomPropertyDrawer(typeof(AudioTagMappings))]
 	internal class AudioTagMappingsDrawer : PropertyDrawer
 	{
-		private const string k_AudioTagName = "AudioTag";
+		private const string c_AudioTagName = "AudioTag";
 		private static readonly Regex s_MappingIndex = new Regex(@"m_AudioTagMappings\.Array\.data\[(\d+)\]");
 
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
@@ -70,7 +70,7 @@ namespace GrygTools.Audio
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
-			string tagName = property.FindPropertyRelative(k_AudioTagName)?.FindPropertyRelative("_value")?.stringValue;
+			string tagName = property.FindPropertyRelative(c_AudioTagName)?.FindPropertyRelative("_value")?.stringValue;
 			string displayName = string.IsNullOrEmpty(tagName) ? "None" : tagName;
 
 			Color oldColor = GUI.color;

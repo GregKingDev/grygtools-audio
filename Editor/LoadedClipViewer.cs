@@ -35,7 +35,7 @@ namespace GrygTools.Audio
 				EditorGUILayout.LabelField(pair.Key, GUILayout.Width(150));
 
 				uint concurrentCount = controller.ConcurrentCountDictionary.TryGetValue(pair.Key, out uint count) ? count : 0;
-				uint maxConcurrent = controller.ConcurrentMaxesDictionary.TryGetValue(pair.Key, out uint maxCount) ? maxCount : AudioController.MaxConcurrent;
+				uint maxConcurrent = controller.ConcurrentMaxesDictionary.TryGetValue(pair.Key, out uint maxCount) ? maxCount : AudioController.c_MaxConcurrent;
 				EditorGUILayout.LabelField($"{concurrentCount}/{maxConcurrent}", GUILayout.Width(50));
 
 				if (pair.Value == null || pair.Value.Clips.Count == 0)

@@ -1,9 +1,8 @@
 ﻿using GrygTools.AssetManagement;
 using GrygTools.Utils.Core;
-using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -13,17 +12,21 @@ using Random = UnityEngine.Random;
 
 namespace GrygTools.Audio
 {
+	// TODO: PlaySfx should return a lightweight handle (component plus generation id) so callers can
+	// stop, pause or fade an individual sound. Without one, a looping sfx can only be stopped by
+	// destroying or disabling the object it follows.
 	public class AudioController : MbSingleton<AudioController>
 	{
-		internal const float MaxSfxVolume = 1f;
-		internal const float MaxMusicVolume = 1f;
+		internal const float c_MaxSfxVolume = 1f;
+		internal const float c_MaxMusicVolume = 1f;
 
-		internal const float VolumeLogScalar = 20f;
-		internal const float VolumeZeroEquivalent = 0.00001f;
+		internal const float c_VolumeLogScalar = 20f;
+		// 20 * log10(0.0001) = -80 dB, the AudioMixer's minimum.
+		internal const float c_VolumeZeroEquivalent = 0.0001f;
 
-		internal const uint MaxConcurrent = 100;
-		internal const uint PerSfxMaxConcurrent = 5;
-		internal const float MinTimeSinceLastPlay = 0.01f;
+		internal const uint c_MaxConcurrent = 100;
+		internal const uint c_PerSfxMaxConcurrent = 5;
+		internal const float c_MinTimeSinceLastPlay = 0.01f;
 		
 		public delegate void SfxEndCallback();
 		
@@ -41,12 +44,8 @@ namespace GrygTools.Audio
 		internal IReadOnlyDictionary<string, ClipLibrary> ClipsListDictionary => m_ClipsListDictionary;
 
 		internal static AudioController ActiveInstance => instance;
-		
-		
-		private readonly Dictionary<Tuple<string, int>, SfxComponent> m_ActiveSfxDictionary =
-			new Dictionary<Tuple<string, int>, SfxComponent>();
 
-		private readonly Dictionary<AssetReferenceT<AudioClip>, int> m_AudioClipLoadRefCounts = new Dictionary<AssetReferenceT<AudioClip>, int>();
+		private readonly Dictionary<string, int> m_AudioClipLoadRefCounts = new Dictionary<string, int>();
 		private readonly Dictionary<string, uint> m_ConcurrentCountDictionary = new Dictionary<string, uint>();
 		public Dictionary<string, uint> ConcurrentCountDictionary => m_ConcurrentCountDictionary;
 		private readonly Dictionary<string, uint> m_ConcurrentMaxesDictionary = new Dictionary<string, uint>();
@@ -54,8 +53,6 @@ namespace GrygTools.Audio
 		
 		private readonly Dictionary<string, float> m_MinimumTimeSinceLastPlayDictionary = new Dictionary<string, float>();
 		private readonly Dictionary<string, float> m_LastPlayedDictionary = new Dictionary<string, float>();
-
-		private readonly Dictionary<int, List<SfxComponent>> m_ActiveSfxByCategory = new();
 		
 #region music fields
 		private Transform m_MusicPoolTransform = null;
@@ -183,7 +180,7 @@ namespace GrygTools.Audio
 				return count;
 			}
 
-			return MaxConcurrent;
+			return c_MaxConcurrent;
 		}
 
 		private bool IsAtMaxConcurrent(string clipName)
@@ -220,58 +217,55 @@ namespace GrygTools.Audio
 				Random.Range(config.PitchRandomization.x, config.PitchRandomization.y), config.SfxVolume, config.SfxDelay, config.SpatialAudioConfig);
 		}
 
-		public void ForcePlaySfx(string clipName, int category, bool loop = false, float pitch = 1, float volume = 1f, float delay = 1f, SpatialAudioConfig spatialAudioConfig = null)
+		public void ForcePlaySfx(string clipName, int category, bool loop = false, float pitch = 1, float volume = 1f, float delay = 0f, SpatialAudioConfig spatialAudioConfig = null)
 		{
 			PlaySfx(clipName, null, category, loop, pitch, volume, delay, spatialAudioConfig);
 		}
-		static readonly ProfilerMarker k_PlaySfxMarker = new ProfilerMarker("GrygTools.Audio.PlaySfx");
+		private static readonly ProfilerMarker s_PlaySfxMarker = new ProfilerMarker("GrygTools.Audio.PlaySfx");
 
-		public void PlaySfx(string clipName, GameObject sourceObject, int category, bool loop = false, float pitch = 1f, float volume = 1f, float delay = 1f,
+		public void PlaySfx(string clipName, GameObject sourceObject, int category, bool loop = false, float pitch = 1f, float volume = 1f, float delay = 0f,
 			SpatialAudioConfig spatialAudioConfig = null)
 		{
-			k_PlaySfxMarker.Begin();
-			
-			if (TryGetClipFromName(clipName, out AudioClip clip))
+			using (s_PlaySfxMarker.Auto())
 			{
+				if (!TryGetClipFromName(clipName, out AudioClip clip))
+				{
+					Debug.LogWarning($"No Audio Clip loaded for sfxName {clipName}");
+					return;
+				}
+
 				if (IsAtMaxConcurrent(clipName))
 				{
 					return;
 				}
-			}
 
-			if (clip == null)
-			{
-				Debug.LogWarning($"No Audio Clip loaded for sfxName {clipName}");
-				return;
-			}
-			
-			if (!CheckTimeBetweenPlays(clipName))
-			{
-				Logger.Log($"PlaySfx blocked, clipName: {clipName} is at max simultaneous plays", sourceObject);
-				return;
-			}
-			
-			SfxComponent sfxComp = LeaseSfxComponent();
-			if (spatialAudioConfig == null)
-			{
-				if (!m_SfxCategoryToSpatialAudioConfig.TryGetValue(category, out spatialAudioConfig))
+				if (!CheckTimeBetweenPlays(clipName))
 				{
-					spatialAudioConfig = AudioSettings.DefaultSpatialAudioConfig;
+					Logger.Log($"PlaySfx blocked, clipName: {clipName} was played too recently", sourceObject);
+					return;
 				}
-			}
-			sfxComp.ApplySpatialConfig(spatialAudioConfig);
-			m_LastPlayedDictionary[clipName] = Time.realtimeSinceStartup;
 
-			if (m_SfxCategoryToGroup.TryGetValue(category, out AudioMixerGroup group))
-			{
+				// Check the group before leasing, so a missing group can't strand a busy component.
+				if (!m_SfxCategoryToGroup.TryGetValue(category, out AudioMixerGroup group))
+				{
+					Debug.LogWarning($"No AudioMixerGroup found for category {category}");
+					return;
+				}
+
+				SfxComponent sfxComp = LeaseSfxComponent();
+				if (spatialAudioConfig == null)
+				{
+					if (!m_SfxCategoryToSpatialAudioConfig.TryGetValue(category, out spatialAudioConfig))
+					{
+						spatialAudioConfig = AudioSettings.DefaultSpatialAudioConfig;
+					}
+				}
+				sfxComp.ApplySpatialConfig(spatialAudioConfig);
+				m_LastPlayedDictionary[clipName] = Time.realtimeSinceStartup;
+
 				Logger.Log($"Playing Sfx: Key: {clipName} Clip: {clip.name} category: {category}", clip);
 				sfxComp.PlaySfx(group, clip, clipName, sourceObject, volume, loop, delay, null, category, pitch);
 			}
-			else
-			{
-				Debug.LogWarning($"No AudioMixerGroup found for category {category}");
-			}
-			k_PlaySfxMarker.End();
 		}
 
 		internal void IncrementClipCount(SfxComponent comp)
@@ -284,16 +278,6 @@ namespace GrygTools.Audio
 			{
 				m_ConcurrentCountDictionary[comp.SfxName] = 1;
 			}
-
-			m_ActiveSfxDictionary[new Tuple<string, int>(comp.SfxName, comp.RequestingObjHash)] = comp;
-			if (m_ActiveSfxByCategory.ContainsKey(comp.Category))
-			{
-				m_ActiveSfxByCategory[comp.Category].Add(comp);
-			}
-			else
-			{
-				m_ActiveSfxByCategory[comp.Category] = new List<SfxComponent>(){comp};
-			}
 		}
 		
 		internal void DecrementClipCount(SfxComponent comp)
@@ -302,9 +286,6 @@ namespace GrygTools.Audio
 			{
 				m_ConcurrentCountDictionary[comp.SfxName]--;
 			}
-
-			m_ActiveSfxDictionary.Remove(new Tuple<string, int>(comp.SfxName, comp.RequestingObjHash));
-			m_ActiveSfxByCategory[comp.Category].Remove(comp);
 		}
 		
 		private SfxComponent LeaseSfxComponent()
@@ -338,6 +319,15 @@ namespace GrygTools.Audio
 			comp.SetBusy(false);
 		}
 		
+		/// <summary>
+		/// Counts are keyed by GUID (plus sub-object name) so separate AssetReferences to the same clip
+		/// share one count, matching how AddressableManager keys its cache.
+		/// </summary>
+		private static string GetClipKey(AssetReference reference)
+		{
+			return reference.RuntimeKey.ToString();
+		}
+
 		internal void RemoveSfxCompOnDestroy(SfxComponent comp)
 		{
 			m_SfxComponentPool.Remove(comp);
@@ -364,18 +354,19 @@ namespace GrygTools.Audio
 					continue;
 				}
 				var loadedClip = AddressableManager.Instance.LoadAssetReference<AudioClip>(entry.Reference);
-			
-				if (m_AudioClipLoadRefCounts.ContainsKey(entry.Reference))
+				if (loadedClip == null)
 				{
-					m_AudioClipLoadRefCounts[entry.Reference]++;
+					continue;
 				}
-				else
+			
+				string clipKey = GetClipKey(entry.Reference);
+				if (!m_AudioClipLoadRefCounts.TryAdd(clipKey, 1))
 				{
-					m_AudioClipLoadRefCounts[entry.Reference] = 1;
+					m_AudioClipLoadRefCounts[clipKey]++;
 				}
 		
 				m_ConcurrentMaxesDictionary[entry.Key] =
-					entry.MaxSimultaneous <= 0 ? PerSfxMaxConcurrent : entry.MaxSimultaneous;
+					entry.MaxSimultaneous <= 0 ? c_PerSfxMaxConcurrent : entry.MaxSimultaneous;
 				m_MinimumTimeSinceLastPlayDictionary[entry.Key] = entry.MinTimeBetweenPlays;
 		
 				loadedClip.LoadAudioData();
@@ -389,19 +380,20 @@ namespace GrygTools.Audio
 			}
 		}
 
-		public async Task LoadAudioConfigAsync(IEnumerable<AudioClipConfig> configs)
+		public async UniTask LoadAudioConfigAsync(IEnumerable<AudioClipConfig> configs)
 		{
-			List<Task> loadTasks = new List<Task>();
+			List<UniTask> loadTasks = new List<UniTask>();
 			foreach (AudioClipConfig config in configs)
 			{
 				loadTasks.Add(LoadAudioConfigAsync(config));
 			}
-			await Task.WhenAll(loadTasks);
+			await UniTask.WhenAll(loadTasks);
 		}
 
-		public async Task LoadAudioConfigAsync(AudioClipConfig config)
+		public async UniTask LoadAudioConfigAsync(AudioClipConfig config)
 		{
-			List<Task<AudioClip>> loadTasks = new List<Task<AudioClip>>();
+			List<UniTask<AudioClip>> loadTasks = new List<UniTask<AudioClip>>();
+			List<AudioClipConfigEntry> loadEntries = new List<AudioClipConfigEntry>();
 			foreach (AudioClipConfigEntry entry in config.Entries)
 			{
 				if (entry.Reference == null || !entry.Reference.RuntimeKeyIsValid())
@@ -413,30 +405,36 @@ namespace GrygTools.Audio
 					continue;
 				}
 				loadTasks.Add(AddressableManager.Instance.LoadAssetReferenceAsync<AudioClip>(entry.Reference));
+				loadEntries.Add(entry);
 			}
-			await Task.WhenAll(loadTasks);
+			AudioClip[] loadedClips = await UniTask.WhenAll(loadTasks);
 
-			for (int i = 0; i < loadTasks.Count; i++)
+			for (int i = 0; i < loadedClips.Length; i++)
 			{
-				Task<AudioClip> task = loadTasks[i];
-				AudioClipConfigEntry entry = config.Entries[i];
-				if (!m_AudioClipLoadRefCounts.TryAdd(entry.Reference, 1))
+				AudioClip loadedClip = loadedClips[i];
+				AudioClipConfigEntry entry = loadEntries[i];
+				if (loadedClip == null)
 				{
-					m_AudioClipLoadRefCounts[entry.Reference]++;
+					continue;
+				}
+				string clipKey = GetClipKey(entry.Reference);
+				if (!m_AudioClipLoadRefCounts.TryAdd(clipKey, 1))
+				{
+					m_AudioClipLoadRefCounts[clipKey]++;
 				}
 
 				m_ConcurrentMaxesDictionary[entry.Key] =
-					entry.MaxSimultaneous <= 0 ? PerSfxMaxConcurrent : entry.MaxSimultaneous;
+					entry.MaxSimultaneous <= 0 ? c_PerSfxMaxConcurrent : entry.MaxSimultaneous;
 				m_MinimumTimeSinceLastPlayDictionary[entry.Key] = entry.MinTimeBetweenPlays;
 			
-				task.Result.LoadAudioData();
+				loadedClip.LoadAudioData();
 			
 				if (!m_ClipsListDictionary.TryGetValue(entry.Key, out ClipLibrary clipLibrary))
 				{
 					clipLibrary = new();
 					m_ClipsListDictionary[entry.Key] = clipLibrary;
 				}
-				clipLibrary.AddClip(entry.Weight, task.Result);
+				clipLibrary.AddClip(entry.Weight, loadedClip);
 			}
 		}
 		
@@ -457,40 +455,73 @@ namespace GrygTools.Audio
 		{
 			foreach (AudioClipConfigEntry entry in entries)
 			{
-				if (m_ClipsListDictionary.TryGetValue(entry.Key, out ClipLibrary clipLibrary))
+				if (entry.Reference == null || string.IsNullOrEmpty(entry.Key))
 				{
-					if (clipLibrary != null)
-					{
-						if (entry.Reference != null)
-						{
-							if (m_AudioClipLoadRefCounts.ContainsKey(entry.Reference))
-							{
-								m_AudioClipLoadRefCounts[entry.Reference]--;
-								if (m_AudioClipLoadRefCounts[entry.Reference] <= 0)
-								{
-									if (AddressableManager.Instance.TryGetIfLoaded(entry.Reference, out AudioClip loadedClip))
-									{
-										loadedClip.UnloadAudioData();
-									}
-									m_AudioClipLoadRefCounts.Remove(entry.Reference);
-									AddressableManager.Instance.ReleaseAssetReference(entry.Reference);
-								}
-							}
-							else
-							{
-								AddressableManager.Instance.ReleaseAssetReference(entry.Reference);
-							}
-						}
+					continue;
+				}
 
-						if (clipLibrary.Count <= 0)
-						{
-							m_ClipsListDictionary.Remove(entry.Key);
-						}
+				string clipKey = GetClipKey(entry.Reference);
+				if (!m_AudioClipLoadRefCounts.TryGetValue(clipKey, out int refCount))
+				{
+					continue;
+				}
+
+				AddressableManager.Instance.TryGetIfLoaded(entry.Reference, out AudioClip loadedClip);
+
+				// Each load added one library entry, so each unload removes one.
+				if (loadedClip != null && m_ClipsListDictionary.TryGetValue(entry.Key, out ClipLibrary clipLibrary)
+				    && clipLibrary != null)
+				{
+					clipLibrary.RemoveClip(entry.Weight, loadedClip);
+					if (clipLibrary.Count <= 0)
+					{
+						m_ClipsListDictionary.Remove(entry.Key);
 					}
+				}
+
+				refCount--;
+				if (refCount <= 0)
+				{
+					if (loadedClip != null)
+					{
+						StopClipPlayback(loadedClip);
+						loadedClip.UnloadAudioData();
+					}
+					m_AudioClipLoadRefCounts.Remove(clipKey);
+				}
+				else
+				{
+					m_AudioClipLoadRefCounts[clipKey] = refCount;
+				}
+
+				// AddressableManager is reference counted, so release once for every load.
+				AddressableManager.Instance.ReleaseAssetReference(entry.Reference);
+			}
+		}
+
+		/// <summary>
+		/// Stops every sfx and music track playing this clip, so it can be unloaded safely.
+		/// </summary>
+		private void StopClipPlayback(AudioClip clip)
+		{
+			for (int i = m_SfxComponentPool.Count - 1; i >= 0; i--)
+			{
+				SfxComponent sfxComp = m_SfxComponentPool[i];
+				if (sfxComp.IsBusy && sfxComp.Source.clip == clip)
+				{
+					sfxComp.StopSfx();
+				}
+			}
+
+			foreach (MusicTrackComponent track in m_MusicDictionary.Values)
+			{
+				if (track.IsBusy && track.Source.clip == clip)
+				{
+					StopTrackComponent(track, 0f);
 				}
 			}
 		}
-		
+
 		public float GetMasterVolume()
 		{
 			return AudioSettings.GetMasterVolume();
@@ -498,8 +529,8 @@ namespace GrygTools.Audio
 		
 		public void SetMasterVolume(float newVolume) 
 		{
-			float adjustedVolume = AudioSettings.GetMasterMute() ? 0.0001f : Mathf.Clamp(newVolume, VolumeZeroEquivalent, 1);
-			MasterMixer.SetFloat(AudioSettings.MasterVolumeParameterName, Mathf.Log(adjustedVolume) * VolumeLogScalar);
+			float adjustedVolume = AudioSettings.GetMasterMute() ? c_VolumeZeroEquivalent : Mathf.Clamp(newVolume, c_VolumeZeroEquivalent, 1);
+			MasterMixer.SetFloat(AudioSettings.MasterVolumeParameterName, Mathf.Log10(adjustedVolume) * c_VolumeLogScalar);
 			AudioSettings.SetMasterVolume(newVolume);
 		}
 		
@@ -557,13 +588,13 @@ namespace GrygTools.Audio
 		
 		public void SetSfxVolume(int category, float newVolume)
 		{
-			float adjustedVolume = AudioSettings.GetCategoryMute(category) ? 0.00001f : Mathf.Clamp(newVolume, VolumeZeroEquivalent, MaxSfxVolume);
+			float adjustedVolume = AudioSettings.GetCategoryMute(category) ? c_VolumeZeroEquivalent : Mathf.Clamp(newVolume, c_VolumeZeroEquivalent, c_MaxSfxVolume);
 			
 			AudioSettings.SetCategoryVolume(category, newVolume);
 			SfxCategorySettings data = AudioSettings.GetCategoryData(category);
 			if (data != null)
 			{
-				MasterMixer.SetFloat(data.VolumeParameterName, Mathf.Log(adjustedVolume) * VolumeLogScalar);
+				MasterMixer.SetFloat(data.VolumeParameterName, Mathf.Log10(adjustedVolume) * c_VolumeLogScalar);
 			}
 		}
 		
@@ -678,56 +709,52 @@ namespace GrygTools.Audio
 				return;
 			}
 
-			StopTrack(config.TrackName, config.CrossFadeTime/2);
+			StopTrack(config.TrackName, fadeOut ? config.CrossFadeTime / 2 : 0f);
 		}
 
 		public void StopTrack(string trackName, float fadeTime = 0f)
 		{
 			foreach (KeyValuePair<int,MusicTrackComponent> pair in m_MusicDictionary)
 			{
-				MusicTrackComponent track = pair.Value;
-				if (track.TrackName == trackName)
+				if (pair.Value.TrackName == trackName)
 				{
-					if (track == m_PlayingTrack)
-					{
-						if (fadeTime > 0f)
-						{
-							track.FadeOut(fadeTime, () =>
-							{
-								track.StopTrack();
-								ResumeNextPriority(fadeTime);
-							});
-
-						}
-						else
-						{
-							track.StopTrack();
-							ResumeNextPriority();
-						}
-					}
-					else
-					{
-						track.StopTrack();	
-					}
-
+					StopTrackComponent(pair.Value, fadeTime);
 					return;
 				}
 			}
 		}
-		
-		public void StopTrackByPriority(int priority)
+
+		public void StopTrackByPriority(int priority, float fadeTime = 0f)
 		{
 			if (m_MusicDictionary.TryGetValue(priority, out MusicTrackComponent track))
 			{
+				StopTrackComponent(track, fadeTime);
+			}
+		}
+
+		/// <summary>
+		/// Stops a track. If it is the one playing, it fades out first and the next priority resumes.
+		/// </summary>
+		private void StopTrackComponent(MusicTrackComponent track, float fadeTime)
+		{
+			if (track != m_PlayingTrack)
+			{
 				track.StopTrack();
-				if (m_PlayingTrack == track)
+				return;
+			}
+
+			if (fadeTime > 0f)
+			{
+				track.FadeOut(fadeTime, () =>
 				{
-					track.FadeOut(track.FadeOutTime, () =>
-					{
-						track.StopTrack();
-						ResumeNextPriority();
-					});
-				}
+					track.StopTrack();
+					ResumeNextPriority(fadeTime);
+				});
+			}
+			else
+			{
+				track.StopTrack();
+				ResumeNextPriority();
 			}
 		}
 
@@ -765,15 +792,21 @@ namespace GrygTools.Audio
 
 		public void SetPlayingTrackPosition(float position)
 		{
+			if (m_PlayingTrack == null || !m_PlayingTrack.IsBusy)
+			{
+				Debug.LogWarning("SetPlayingTrackPosition called with no music track playing.");
+				return;
+			}
 			m_PlayingTrack.SetPosition(position);
 		}
 #endregion music
 
 #region collision sfx lookup
-		internal bool TryGetSfxKeyForTagTagCollision(float impulse, AudioCollisionTag tag1, AudioCollisionTag tag2, out SfxConfig sfxConfig)
+		internal bool TryGetSfxKeyForTagTagCollision(float impulse, AudioCollisionTag tag1, AudioCollisionTag tag2, out SfxConfig sfxConfig,
+			AudioTagCollisionConfig config = null)
 		{
 			sfxConfig = null;
-			if(TryGetTagTagCollisionSfxDictForImpulse(impulse, out var collisionSfxDict))
+			if(TryGetTagTagCollisionSfxDictForImpulse(impulse, out var collisionSfxDict, config))
 			{
 				if (collisionSfxDict.TryGetValue((tag1, tag2), out sfxConfig) || collisionSfxDict.TryGetValue((tag2, tag1), out sfxConfig))
 				{
@@ -805,9 +838,13 @@ namespace GrygTools.Audio
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
 			sfxConfig = null;
+			if (texture == null)
+			{
+				return false;
+			}
 			if (config.TextureTagLookup.TryGetValue(texture, out var textureTag))
 			{
-				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, textureTag, out sfxConfig);
+				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, textureTag, out sfxConfig, config);
 			}
 			return false;
 		}
@@ -817,9 +854,13 @@ namespace GrygTools.Audio
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
 			sfxConfig = null;
+			if (physicsMaterial == null)
+			{
+				return false;
+			}
 			if (config.PhysMatTagLookup.TryGetValue(physicsMaterial, out var physMatTag))
 			{
-				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, physMatTag, out sfxConfig);
+				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, physMatTag, out sfxConfig, config);
 			}
 			return false;
 		}
@@ -829,9 +870,13 @@ namespace GrygTools.Audio
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
 			sfxConfig = null;
+			if (unityTag == null)
+			{
+				return false;
+			}
 			if (config.UnityTagLookup.TryGetValue(unityTag, out var unityTagTag))
 			{
-				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, unityTagTag, out sfxConfig);
+				return TryGetSfxKeyForTagTagCollision(impulse, audioTag, unityTagTag, out sfxConfig, config);
 			}
 			return false;
 		}
@@ -839,18 +884,33 @@ namespace GrygTools.Audio
 		internal bool TryGetAudioTagForTexture(Texture texture, out AudioCollisionTag audioTag, AudioTagCollisionConfig config = null)
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
+			if (texture == null)
+			{
+				audioTag = default;
+				return false;
+			}
 			return config.TextureTagLookup.TryGetValue(texture, out audioTag);
 		}
 		
 		internal bool TryGetAudioTagForPhysicsMaterial(PhysicsMaterial physicsMaterial, out AudioCollisionTag audioTag, AudioTagCollisionConfig config = null)
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
+			if (physicsMaterial == null)
+			{
+				audioTag = default;
+				return false;
+			}
 			return config.PhysMatTagLookup.TryGetValue(physicsMaterial, out audioTag);
 		}
 		
 		internal bool TryGetAudioTagForUnityTag(string unityTag, out AudioCollisionTag audioTag, AudioTagCollisionConfig config = null)
 		{
 			config = config == null ? AudioSettings.DefaultAudioTagCollisionConfig : config;
+			if (unityTag == null)
+			{
+				audioTag = default;
+				return false;
+			}
 			return config.UnityTagLookup.TryGetValue(unityTag, out audioTag);
 		}
 #endregion

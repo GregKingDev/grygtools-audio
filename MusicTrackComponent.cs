@@ -138,6 +138,14 @@ namespace GrygTools.Audio
 			if (m_Source != null && m_Source.isPlaying)
 			{
 				m_FadeOutTime = fadeTime < m_TrackTimer  ? fadeTime : m_TrackTimer;
+				if (m_FadeOutTime <= 0f)
+				{
+					// No time to fade: finish immediately rather than divide by zero.
+					m_FadeOutTimer = 0f;
+					SuspendTrack();
+					fadeCallback?.Invoke();
+					return;
+				}
 				m_FadeOutTimer = m_FadeOutTime;
 				m_FadeoutCallback = fadeCallback;
 				m_State = MusicState.FadingOut;
@@ -199,7 +207,7 @@ namespace GrygTools.Audio
 		{
 			m_TrackTimer -= Time.unscaledDeltaTime;
 			m_FadeOutTimer -= Time.unscaledDeltaTime;
-			m_Source.volume = Mathf.Clamp(m_FadeOutTimer / m_FadeOutTime * m_TargetVolume, m_TargetVolume, 1);
+			m_Source.volume = Mathf.Clamp(m_FadeOutTimer / m_FadeOutTime * m_TargetVolume, 0f, m_TargetVolume);
 			if (m_TrackTimer <= 0)
 			{
 				OnFinishedPlaying();

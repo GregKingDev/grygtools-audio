@@ -4,7 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 using UnityEngine;
 using UnityEngine.Audio;
 [assembly: InternalsVisibleTo("GrygToolsAudio.Editor")]
@@ -50,7 +52,7 @@ namespace GrygTools.Audio
 		private const string c_MasterMuteKey = "MasterMute";
 		private const string c_MasterVolumeKey = "MasterVolume";
 		
-		public const string AudioSettingsPath = "Assets/Resources/AudioSettings.asset";
+		public const string c_AudioSettingsPath = "Assets/Resources/AudioSettings.asset";
 
 		[SerializeField]
 		public AudioMixer Mixer;
@@ -96,7 +98,7 @@ namespace GrygTools.Audio
 				settings = CreateInstance<GrygAudioSettings>();
 				settings.SfxCategories = new List<SfxCategorySettings>();
 				
-				AssetDatabase.CreateAsset(settings, AudioSettingsPath);
+				AssetDatabase.CreateAsset(settings, c_AudioSettingsPath);
 				AssetDatabase.SaveAssets();
 #endif
 			}
@@ -104,8 +106,11 @@ namespace GrygTools.Audio
 			if (settings == null)
 			{
 				Debug.LogError($"Unable to create GrygAudioSettings object, please create at Assets/Resources/AudioSettings.asset or open Project Settings/GrygAudio");
+				return null;
 			}
+			// OnValidate only runs in the editor, so builds need the static copies set here.
 			WaterLayerMask = settings.WaterLayer;
+			WaterCollisionTag = settings.m_WaterCollisionTag;
 			return settings;
 		}
 
